@@ -87,34 +87,126 @@ class PathCollectorSim:
     
     def setup_plot(self):
         """Setup the matplotlib figure and axes"""
-        self.fig, self.ax = plt.subplots(figsize=(10, 10))
-        self.ax.set_xlim(-8, 8)
-        self.ax.set_ylim(-8, 8)
+        # Get screen dimensions and create fullscreen figure
+        import tkinter as tk
+        try:
+            root = tk.Tk()
+            screen_width = root.winfo_screenwidth()
+            screen_height = root.winfo_screenheight()
+            root.destroy()
+            
+            # Calculate figure size in inches (assuming 100 DPI)
+            fig_width = screen_width / 100
+            fig_height = screen_height / 100
+        except:
+            # Fallback if tkinter fails
+            fig_width, fig_height = 14, 10
+        
+        self.fig = plt.figure(figsize=(fig_width, fig_height))
+        
+        # Make fullscreen and remove all margins
+        self.ax = self.fig.add_subplot(111)
+        self.fig.subplots_adjust(left=0.01, right=0.99, top=0.95, bottom=0.05)
+        
+        # Calculate dynamic plot limits based on aspect ratio
+        aspect_ratio = fig_width / fig_height
+        if aspect_ratio > 1:  # Wider screen
+            self.plot_limit = 8 * aspect_ratio * 0.6  # Scale based on width
+        else:  # Taller screen
+            self.plot_limit = 8 / aspect_ratio * 0.6  # Scale based on height
+            
+        # Set up the main plot area with dynamic limits
+        self.ax.set_xlim(-self.plot_limit, self.plot_limit)
+        self.ax.set_ylim(-self.plot_limit, self.plot_limit)
         self.ax.set_aspect('equal')
-        self.ax.set_title('Path Collector Simulation\nPress SPACE to pause, UP/DOWN arrows to change speed')
-        self.ax.grid(True, alpha=0.3)
+        self.ax.grid(True, alpha=0.2)
+        
+        # Remove axis ticks for cleaner look
+        self.ax.set_xticks([])
+        self.ax.set_yticks([])
+        
+        # Calculate dynamic sizing based on plot area
+        line_width = max(2, int(self.plot_limit * 0.3))
+        player_size = max(10, int(self.plot_limit * 1.2))
+        flower_size = max(12, int(self.plot_limit * 1.5))
         
         # Plot path
-        self.ax.plot(self.path_x, self.path_y, 'k-', linewidth=2, alpha=0.7, label='Path')
+        self.ax.plot(self.path_x, self.path_y, 'k-', linewidth=line_width, alpha=0.8, label='Path')
         
-        # Initialize plot elements
-        self.player_dot, = self.ax.plot([], [], 'bo', markersize=12, label='Player')
-        self.flower_dots, = self.ax.plot([], [], 'r*', markersize=15, label='Flowers')
+        # Initialize plot elements with dynamic sizes
+        self.player_dot, = self.ax.plot([], [], 'bo', markersize=player_size, label='Player', zorder=5)
+        self.flower_dots, = self.ax.plot([], [], 'r*', markersize=flower_size, label='Flowers', zorder=4)
         self.picking_circle = Circle((0, 0), self.flower_pickup_distance, 
-                                   fill=False, color='green', linewidth=2, alpha=0)
+                                   fill=False, color='green', linewidth=line_width, alpha=0, zorder=3)
         self.detection_circle = Circle((0, 0), self.flower_detection_distance,
-                                     fill=False, color='orange', linewidth=1, alpha=0)
+                                     fill=False, color='orange', linewidth=max(1, line_width-1), alpha=0, zorder=2)
         self.ax.add_patch(self.picking_circle)
         self.ax.add_patch(self.detection_circle)
         
-        # Status text
-        self.status_text = self.ax.text(-7.5, 7, '', fontsize=12, 
-                                       bbox=dict(boxstyle="round,pad=0.3", facecolor="lightblue"))
+        # Dynamic font sizes
+        title_size = max(16, int(self.plot_limit * 2))
+        status_size = max(10, int(self.plot_limit * 1.2))
+        control_size = max(8, int(self.plot_limit * 0.8))
         
-        self.ax.legend(loc='upper right')
+        # Create title at the top of the figure
+        self.fig.suptitle('Path Collector Simulation', fontsize=title_size, fontweight='bold', y=0.97)
+        
+        # Position status text in top-left corner with dynamic positioning
+        status_x = -self.plot_limit * 0.9
+        status_y = self.plot_limit * 0.85
+        self.status_text = self.ax.text(status_x, status_y, '', fontsize=status_size, fontweight='bold',
+                                       bbox=dict(boxstyle="round,pad=0.5", facecolor="lightblue", alpha=0.9),
+                                       verticalalignment='top', zorder=10)
+        
+        # Position controls text in top-right corner with dynamic positioning
+        controls_text = ("Controls:\nSPACE - Pause/Unpause\nUP/DOWN - Speed\nR - Reset")
+        control_x = self.plot_limit * 0.9
+        control_y = self.plot_limit * 0.85
+        self.controls_text = self.ax.text(control_x, control_y, controls_text, fontsize=control_size,
+                                         bbox=dict(boxstyle="round,pad=0.4", facecolor="lightyellow", alpha=0.9),
+                                         verticalalignment='top', horizontalalignment='right', zorder=10)
+        
+        # Custom legend in bottom-right corner with dynamic sizing
+        legend_marker_size = max(6, int(self.plot_limit * 0.8))
+        legend_elements = [
+            plt.Line2D([0], [0], color='black', linewidth=line_width, label='Path'),
+            plt.Line2D([0], [0], marker='o', color='blue', markersize=legend_marker_size, linestyle='None', label='Player'),
+            plt.Line2D([0], [0], marker='*', color='red', markersize=legend_marker_size+2, linestyle='None', label='Flowers'),
+            plt.Line2D([0], [0], color='green', linewidth=line_width, label='Picking Range'),
+            plt.Line2D([0], [0], color='orange', linewidth=max(1, line_width-1), label='Detection Range')
+        ]
+        legend_size = max(8, int(self.plot_limit * 0.7))
+        self.ax.legend(handles=legend_elements, loc='lower right', fontsize=legend_size, 
+                      bbox_to_anchor=(0.98, 0.02), framealpha=0.9)
         
         # Connect keyboard events
         self.fig.canvas.mpl_connect('key_press_event', self.on_key_press)
+        
+    def maximize_window(self):
+        """Maximize the matplotlib window using multiple methods"""
+        try:
+            mng = plt.get_current_fig_manager()
+            
+            # Try different backends and methods
+            if hasattr(mng, 'window'):
+                if hasattr(mng.window, 'state'):
+                    # TkAgg backend
+                    mng.window.state('zoomed')
+                elif hasattr(mng.window, 'showMaximized'):
+                    # Qt backend
+                    mng.window.showMaximized()
+                elif hasattr(mng.window, 'maximize'):
+                    # Some other backends
+                    mng.window.maximize()
+            elif hasattr(mng, 'frame'):
+                # Alternative for some backends
+                mng.frame.Maximize(True)
+            elif hasattr(mng, 'full_screen_toggle'):
+                # Last resort
+                mng.full_screen_toggle()
+        except Exception as e:
+            print(f"Could not maximize window: {e}")
+            print("Window will open in default size - you can manually maximize it")
         
     def on_key_press(self, event):
         """Handle keyboard input"""
@@ -287,7 +379,7 @@ class PathCollectorSim:
             status += "\nPAUSED"
         self.status_text.set_text(status)
         
-        return self.player_dot, self.flower_dots, self.picking_circle, self.detection_circle, self.status_text
+        return self.player_dot, self.flower_dots, self.picking_circle, self.detection_circle, self.status_text, self.controls_text
     
     def run(self):
         """Start the simulation"""
@@ -305,7 +397,12 @@ class PathCollectorSim:
         )
         
         plt.tight_layout()
-        plt.show()
+        
+        # Try to maximize window after showing
+        plt.show(block=False)  # Non-blocking show
+        self.maximize_window()  # Try to maximize
+        
+        plt.show()  # Now show normally
         
         return ani
 
