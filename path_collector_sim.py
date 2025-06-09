@@ -53,7 +53,8 @@ class PathCollectorSim:
         
     def generate_path(self):
         """Generate a roughly circular path with deviation"""
-        angles = np.linspace(0, 2*np.pi, self.path_points, endpoint=False)
+        # Use endpoint=True and add one extra point to ensure smooth closure
+        angles = np.linspace(0, 2*np.pi, self.path_points + 1, endpoint=True)
         
         # Base circular path
         base_x = self.path_radius * np.cos(angles)
@@ -87,8 +88,15 @@ class PathCollectorSim:
             amp_y3 * np.cos(5 * angles + phase_y3)     # Reduced frequency: 13->5
         )
         
-        self.path_x = base_x + deviation_x
-        self.path_y = base_y + deviation_y
+        path_x = base_x + deviation_x
+        path_y = base_y + deviation_y
+        
+        # Ensure perfect closure by making the last point exactly equal to the first
+        path_x[-1] = path_x[0]
+        path_y[-1] = path_y[0]
+        
+        self.path_x = path_x
+        self.path_y = path_y
         
     def initialize_flowers(self):
         """Initialize flowers along the path"""
