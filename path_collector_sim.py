@@ -18,16 +18,15 @@ class PathCollectorSim:
         self.base_player_speed = 0.01  # Base speed along path per frame
         self.picking_time = 2.0  # Time to pick a flower (seconds)
         
-                # Generate consistent but varied speeds for each player
-        speed_multipliers = [0.85, 0.95, 1.0, 1.1, 1.15]  # Consistent speed differences
-        random.shuffle(speed_multipliers)  # Randomize which player gets which speed
-        
-        # Initialize all players
+                # Initialize all players
         for i in range(self.num_players):
+            # Generate random but consistent speed for each player (85%-115% of base)
+            speed_multiplier = random.uniform(0.85, 1.15)
+            
             player = {
                 'id': i,
                 'pos': i / self.num_players,  # Spread players around the path
-                'speed': self.base_player_speed * speed_multipliers[i],  # Consistent varied speeds
+                'speed': self.base_player_speed * speed_multiplier,  # Random varied speeds
                 'is_picking': False,
                 'picking_start_time': 0,
                 'picking_flower_idx': None,
@@ -38,7 +37,7 @@ class PathCollectorSim:
         
         # Flower parameters
         self.max_flowers = 15
-        self.flower_respawn_rate = 0.02  # Probability per frame
+        self.flower_respawn_rate = 0.04  # Increased spawn frequency
         self.flower_pickup_distance = 0.5  # Increased pickup distance
         self.flower_detection_distance = 0.8  # Larger detection radius for slowing down
         
@@ -162,15 +161,27 @@ class PathCollectorSim:
         player_size = max(10, int(self.plot_limit * 1.2))
         flower_size = max(12, int(self.plot_limit * 1.5))
         
+        # Dynamic font sizes (calculate early so they can be used)
+        title_size = max(16, int(self.plot_limit * 2))
+        status_size = max(10, int(self.plot_limit * 1.2))
+        control_size = max(8, int(self.plot_limit * 0.8))
+        
         # Plot path
         self.ax.plot(self.path_x, self.path_y, 'k-', linewidth=line_width, alpha=0.8, label='Path')
         
         # Initialize plot elements for multiple players
         self.player_dots = []
+        self.player_labels = []
         for i, player in enumerate(self.players):
             dot, = self.ax.plot([], [], 'o', color=player['color'], markersize=player_size, 
                               label=f'Player {i+1}', zorder=5)
             self.player_dots.append(dot)
+            
+            # Add text label for each player showing their score
+            label = self.ax.text(0, 0, f'P{i+1}: 0', fontsize=status_size-2, fontweight='bold',
+                               color=player['color'], ha='center', va='center', zorder=6,
+                               bbox=dict(boxstyle="round,pad=0.2", facecolor="white", alpha=0.8))
+            self.player_labels.append(label)
         self.flower_dots, = self.ax.plot([], [], 'r*', markersize=flower_size, label='Flowers', zorder=4)
         self.picking_circle = Circle((0, 0), self.flower_pickup_distance, 
                                    fill=False, color='green', linewidth=line_width, alpha=0, zorder=3)
@@ -178,11 +189,6 @@ class PathCollectorSim:
                                      fill=False, color='orange', linewidth=max(1, line_width-1), alpha=0, zorder=2)
         self.ax.add_patch(self.picking_circle)
         self.ax.add_patch(self.detection_circle)
-        
-        # Dynamic font sizes
-        title_size = max(16, int(self.plot_limit * 2))
-        status_size = max(10, int(self.plot_limit * 1.2))
-        control_size = max(8, int(self.plot_limit * 0.8))
         
         # Create title at the top of the figure
         self.fig.suptitle('Path Collector Simulation', fontsize=title_size, fontweight='bold', y=0.97)
@@ -263,17 +269,15 @@ class PathCollectorSim:
             
     def reset_simulation(self):
         """Reset the simulation"""
-        # Generate new consistent but varied speeds for reset
-        speed_multipliers = [0.85, 0.95, 1.0, 1.1, 1.15]  # Consistent speed differences
-        random.shuffle(speed_multipliers)  # Randomize which player gets which speed
-        
         # Reset all players
         for i, player in enumerate(self.players):
             player['pos'] = i / self.num_players
             player['is_picking'] = False
             player['picking_flower_idx'] = None
             player['flower_count'] = 0
-            player['speed'] = self.base_player_speed * speed_multipliers[i]
+            # Generate new random speed for each player
+            speed_multiplier = random.uniform(0.85, 1.15)
+            player['speed'] = self.base_player_speed * speed_multiplier
         
         self.flowers.clear()
         self.generate_path()  # Generate new random path
@@ -360,19 +364,19 @@ class PathCollectorSim:
         return False
     
     def calculate_movement_speed(self, player, player_x, player_y):
-        """Calculate movement speed based on nearby flowers"""
+        """Calculate movement speed based on nearby AVAILABLE flowers"""
         base_speed = player['speed'] * self.speed_multiplier
         
-        # Check if there are any flowers nearby that would slow us down
+        # Check if there are any AVAILABLE flowers nearby that would slow us down
         min_distance = float('inf')
-        for flower in self.flowers:
-            if not flower['picked']:
+        for i, flower in enumerate(self.flowers):
+            if not flower['picked'] and not self.is_flower_being_picked(i):
                 dist = np.sqrt((player_x - flower['x'])**2 + (player_y - flower['y'])**2)
                 min_distance = min(min_distance, dist)
         
-        # Slow down when approaching flowers
+        # Only slow down when approaching available flowers
         if min_distance < self.flower_detection_distance:
-            # Slow down more as we get closer to flowers
+            # Slow down more as we get closer to available flowers
             slowdown_factor = max(0.2, min_distance / self.flower_detection_distance)
             return base_speed * slowdown_factor
         
@@ -413,10 +417,23 @@ class PathCollectorSim:
         self.update_players()
         self.update_flowers()
         
-        # Update all player positions
+        # Update all player positions and labels
         for i, player in enumerate(self.players):
             player_x, player_y = self.get_player_position(player)
             self.player_dots[i].set_data([player_x], [player_y])
+            
+            # Update player label position and text
+            # Position label slightly above and to the right of player
+            label_offset = self.plot_limit * 0.08
+            self.player_labels[i].set_position((player_x + label_offset, player_y + label_offset))
+            
+            # Update label text with current score
+            label_text = f'P{i+1}: {player["flower_count"]}'
+            if player['is_picking']:
+                elapsed = time.time() - player['picking_start_time']
+                progress = min(elapsed / self.picking_time, 1.0) * 100
+                label_text += f'\n({progress:.0f}%)'
+            self.player_labels[i].set_text(label_text)
         
         # Update flowers
         if self.flowers:
@@ -464,22 +481,22 @@ class PathCollectorSim:
         else:
             self.detection_circle.set_alpha(0)
         
-        # Update status text with multi-player information
+        # Update status text with general information (individual scores shown on track)
         active_flowers = len([f for f in self.flowers if not f['picked']])
-        status = f"Flowers: {active_flowers}\nSpeed: {self.speed_multiplier:.1f}x\n\nScores:"
+        total_collected = sum(player['flower_count'] for player in self.players)
         
-        for player in self.players:
-            status += f"\nP{player['id']+1}: {player['flower_count']}"
-            if player['is_picking']:
-                elapsed = time.time() - player['picking_start_time']
-                progress = min(elapsed / self.picking_time, 1.0) * 100
-                status += f" (picking {progress:.0f}%)"
+        status = f"Active Flowers: {active_flowers}\nTotal Collected: {total_collected}\nSpeed: {self.speed_multiplier:.1f}x"
+        
+        # Show which players are currently picking
+        picking_players = [f"P{p['id']+1}" for p in self.players if p['is_picking']]
+        if picking_players:
+            status += f"\nPicking: {', '.join(picking_players)}"
         
         if self.paused:
             status += "\n\nPAUSED"
         self.status_text.set_text(status)
         
-        return (*self.player_dots, self.flower_dots, self.picking_circle, self.detection_circle, self.status_text, self.controls_text)
+        return (*self.player_dots, *self.player_labels, self.flower_dots, self.picking_circle, self.detection_circle, self.status_text, self.controls_text)
     
     def run(self):
         """Start the simulation"""
