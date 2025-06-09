@@ -674,15 +674,25 @@ class PathCollectorSim:
         self.update_legend_with_speeds()
     
     def update_legend_with_speeds(self):
-        """Update the graph legend to include player speeds"""
-        # Create new legend labels with speed information
-        legend_labels = []
+        """Update the graph legend to include player speeds, sorted by speed"""
+        # Create list of (player_index, speed, speed_percent) tuples
+        player_speed_info = []
         for i, player in enumerate(self.players):
             speed_percent = int((player['speed'] / self.base_player_speed) * 100)
-            legend_labels.append(f'Player {i+1} ({speed_percent}%)')
+            player_speed_info.append((i, player['speed'], speed_percent))
         
-        # Update the legend
-        legend = self.ax_graph.legend(self.graph_lines, legend_labels, loc='upper left', fontsize=10, framealpha=0.9)
+        # Sort by speed (fastest first)
+        player_speed_info.sort(key=lambda x: x[1], reverse=True)
+        
+        # Create sorted legend labels and corresponding lines
+        sorted_labels = []
+        sorted_lines = []
+        for player_idx, speed, speed_percent in player_speed_info:
+            sorted_labels.append(f'Player {player_idx+1} ({speed_percent}%)')
+            sorted_lines.append(self.graph_lines[player_idx])
+        
+        # Update the legend with sorted order
+        legend = self.ax_graph.legend(sorted_lines, sorted_labels, loc='upper left', fontsize=10, framealpha=0.9)
     
     def run(self):
         """Start the simulation"""
