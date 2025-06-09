@@ -13,7 +13,7 @@ class PathCollectorSim:
         self.deviation_strength = 1.4  # More variation
         
         # Multi-player parameters
-        self.num_players = 5
+        self.num_players = 6  # 5 forward + 1 reverse
         self.players = []
         self.base_player_speed = 0.01  # Base speed along path per frame
         self.picking_time = 2.0  # Time to pick a flower (seconds)
@@ -23,15 +23,19 @@ class PathCollectorSim:
             # Generate random but consistent speed for each player (85%-115% of base)
             speed_multiplier = random.uniform(0.85, 1.15)
             
+            # Last player goes in reverse direction
+            is_reverse = (i == self.num_players - 1)
+            
             player = {
                 'id': i,
                 'pos': i / self.num_players,  # Spread players around the path
                 'speed': self.base_player_speed * speed_multiplier,  # Random varied speeds
+                'reverse': is_reverse,  # Direction flag
                 'is_picking': False,
                 'picking_start_time': 0,
                 'picking_flower_idx': None,
                 'flower_count': 0,
-                'color': ['blue', 'red', 'green', 'orange', 'purple'][i]
+                'color': ['blue', 'red', 'green', 'orange', 'purple', 'cyan'][i]
             }
             self.players.append(player)
         
@@ -383,6 +387,8 @@ class PathCollectorSim:
             # Generate new random speed for each player
             speed_multiplier = random.uniform(0.85, 1.15)
             player['speed'] = self.base_player_speed * speed_multiplier
+            # Last player goes in reverse
+            player['reverse'] = (i == self.num_players - 1)
         
         # Reset tracking data
         self.start_time = None
@@ -443,10 +449,15 @@ class PathCollectorSim:
             # Calculate movement speed based on nearby flowers
             movement_speed = self.calculate_movement_speed(player, player_x, player_y)
             
-            # Move player
-            player['pos'] += movement_speed
-            if player['pos'] >= 1.0:
-                player['pos'] -= 1.0
+            # Move player (reverse direction for reverse player)
+            if player['reverse']:
+                player['pos'] -= movement_speed
+                if player['pos'] < 0.0:
+                    player['pos'] += 1.0
+            else:
+                player['pos'] += movement_speed
+                if player['pos'] >= 1.0:
+                    player['pos'] -= 1.0
     
     def check_for_nearby_flowers(self, player):
         """Check for flowers within pickup distance and start picking if found"""
@@ -548,9 +559,10 @@ class PathCollectorSim:
             label_offset = self.plot_limit * 0.08
             self.player_labels[i].set_position((player_x + label_offset, player_y + label_offset))
             
-            # Update label text with current score and speed
+            # Update label text with current score, speed, and direction
             speed_percent = int((player['speed'] / self.base_player_speed) * 100)
-            label_text = f'P{i+1}: {player["flower_count"]}\nSpeed: {speed_percent}%'
+            direction_symbol = "←" if player['reverse'] else "→"
+            label_text = f'P{i+1}: {player["flower_count"]}\n{direction_symbol} {speed_percent}%'
             if player['is_picking']:
                 elapsed = time.time() - player['picking_start_time']
                 progress = min(elapsed / self.picking_time, 1.0) * 100
@@ -675,11 +687,11 @@ class PathCollectorSim:
     
     def update_legend_with_speeds(self):
         """Update the graph legend to include player speeds, sorted by speed"""
-        # Create list of (player_index, speed, speed_percent) tuples
+        # Create list of (player_index, speed, speed_percent, reverse) tuples
         player_speed_info = []
         for i, player in enumerate(self.players):
             speed_percent = int((player['speed'] / self.base_player_speed) * 100)
-            player_speed_info.append((i, player['speed'], speed_percent))
+            player_speed_info.append((i, player['speed'], speed_percent, player['reverse']))
         
         # Sort by speed (fastest first)
         player_speed_info.sort(key=lambda x: x[1], reverse=True)
@@ -687,8 +699,11 @@ class PathCollectorSim:
         # Create sorted legend labels and corresponding lines
         sorted_labels = []
         sorted_lines = []
-        for player_idx, speed, speed_percent in player_speed_info:
-            sorted_labels.append(f'Player {player_idx+1} ({speed_percent}%)')
+        for player_idx, speed, speed_percent, is_reverse in player_speed_info:
+            if is_reverse:
+                sorted_labels.append(f'Player {player_idx+1} (reverse) ({speed_percent}%)')
+            else:
+                sorted_labels.append(f'Player {player_idx+1} ({speed_percent}%)')
             sorted_lines.append(self.graph_lines[player_idx])
         
         # Update the legend with sorted order
