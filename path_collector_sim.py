@@ -12,13 +12,29 @@ class PathCollectorSim:
         self.path_points = 200
         self.deviation_strength = 1.4  # More variation
         
-        # Player parameters
-        self.player_pos = 0  # Position along path (0-1)
-        self.player_speed = 0.01  # Speed along path per frame
+        # Multi-player parameters
+        self.num_players = 5
+        self.players = []
+        self.base_player_speed = 0.01  # Base speed along path per frame
         self.picking_time = 2.0  # Time to pick a flower (seconds)
-        self.is_picking = False
-        self.picking_start_time = 0
-        self.picking_flower_idx = None
+        
+                # Generate consistent but varied speeds for each player
+        speed_multipliers = [0.85, 0.95, 1.0, 1.1, 1.15]  # Consistent speed differences
+        random.shuffle(speed_multipliers)  # Randomize which player gets which speed
+        
+        # Initialize all players
+        for i in range(self.num_players):
+            player = {
+                'id': i,
+                'pos': i / self.num_players,  # Spread players around the path
+                'speed': self.base_player_speed * speed_multipliers[i],  # Consistent varied speeds
+                'is_picking': False,
+                'picking_start_time': 0,
+                'picking_flower_idx': None,
+                'flower_count': 0,
+                'color': ['blue', 'red', 'green', 'orange', 'purple'][i]
+            }
+            self.players.append(player)
         
         # Flower parameters
         self.max_flowers = 15
@@ -149,8 +165,12 @@ class PathCollectorSim:
         # Plot path
         self.ax.plot(self.path_x, self.path_y, 'k-', linewidth=line_width, alpha=0.8, label='Path')
         
-        # Initialize plot elements with dynamic sizes
-        self.player_dot, = self.ax.plot([], [], 'bo', markersize=player_size, label='Player', zorder=5)
+        # Initialize plot elements for multiple players
+        self.player_dots = []
+        for i, player in enumerate(self.players):
+            dot, = self.ax.plot([], [], 'o', color=player['color'], markersize=player_size, 
+                              label=f'Player {i+1}', zorder=5)
+            self.player_dots.append(dot)
         self.flower_dots, = self.ax.plot([], [], 'r*', markersize=flower_size, label='Flowers', zorder=4)
         self.picking_circle = Circle((0, 0), self.flower_pickup_distance, 
                                    fill=False, color='green', linewidth=line_width, alpha=0, zorder=3)
@@ -186,11 +206,17 @@ class PathCollectorSim:
         legend_marker_size = max(6, int(self.plot_limit * 0.8))
         legend_elements = [
             plt.Line2D([0], [0], color='black', linewidth=line_width, label='Path'),
-            plt.Line2D([0], [0], marker='o', color='blue', markersize=legend_marker_size, linestyle='None', label='Player'),
             plt.Line2D([0], [0], marker='*', color='red', markersize=legend_marker_size+2, linestyle='None', label='Flowers'),
             plt.Line2D([0], [0], color='green', linewidth=line_width, label='Picking Range'),
             plt.Line2D([0], [0], color='orange', linewidth=max(1, line_width-1), label='Detection Range')
         ]
+        # Add player legend entries
+        for player in self.players:
+            legend_elements.append(
+                plt.Line2D([0], [0], marker='o', color=player['color'], markersize=legend_marker_size, 
+                          linestyle='None', label=f'Player {player["id"]+1}')
+            )
+        
         legend_size = max(8, int(self.plot_limit * 0.7))
         self.ax.legend(handles=legend_elements, loc='lower right', fontsize=legend_size, 
                       bbox_to_anchor=(0.98, 0.02), framealpha=0.9)
@@ -237,67 +263,80 @@ class PathCollectorSim:
             
     def reset_simulation(self):
         """Reset the simulation"""
-        self.player_pos = 0
-        self.is_picking = False
-        self.picking_flower_idx = None
+        # Generate new consistent but varied speeds for reset
+        speed_multipliers = [0.85, 0.95, 1.0, 1.1, 1.15]  # Consistent speed differences
+        random.shuffle(speed_multipliers)  # Randomize which player gets which speed
+        
+        # Reset all players
+        for i, player in enumerate(self.players):
+            player['pos'] = i / self.num_players
+            player['is_picking'] = False
+            player['picking_flower_idx'] = None
+            player['flower_count'] = 0
+            player['speed'] = self.base_player_speed * speed_multipliers[i]
+        
         self.flowers.clear()
+        self.generate_path()  # Generate new random path
         self.initialize_flowers()
         
-    def get_player_position(self):
+    def get_player_position(self, player):
         """Get current player x,y coordinates"""
-        idx = int(self.player_pos * len(self.path_x)) % len(self.path_x)
+        idx = int(player['pos'] * len(self.path_x)) % len(self.path_x)
         return self.path_x[idx], self.path_y[idx]
         
-    def update_player(self):
-        """Update player position and flower picking"""
+    def update_players(self):
+        """Update all players' positions and flower picking"""
         if self.paused:
             return
             
         current_time = time.time()
         
-        # Handle flower picking
-        if self.is_picking:
-            elapsed = current_time - self.picking_start_time
-            if elapsed >= self.picking_time:
-                # Finish picking
-                if self.picking_flower_idx is not None:
-                    self.flowers[self.picking_flower_idx]['picked'] = True
-                self.is_picking = False
-                self.picking_flower_idx = None
-                # After picking, immediately check for more flowers before moving
-                self.check_for_nearby_flowers()
-                return
-            else:
-                # Still picking, don't move
-                return
-        
-        # Get current position to check for flowers
-        player_x, player_y = self.get_player_position()
-        
-        # Check for flowers to pick first (before moving)
-        if self.check_for_nearby_flowers():
-            return  # Started picking, don't move
-        
-        # Calculate movement speed based on nearby flowers
-        movement_speed = self.calculate_movement_speed(player_x, player_y)
-        
-        # Move player
-        self.player_pos += movement_speed
-        if self.player_pos >= 1.0:
-            self.player_pos -= 1.0
+        for player in self.players:
+            # Handle flower picking
+            if player['is_picking']:
+                elapsed = current_time - player['picking_start_time']
+                if elapsed >= self.picking_time:
+                    # Finish picking
+                    if (player['picking_flower_idx'] is not None and 
+                        player['picking_flower_idx'] < len(self.flowers)):
+                        self.flowers[player['picking_flower_idx']]['picked'] = True
+                        player['flower_count'] += 1
+                    player['is_picking'] = False
+                    player['picking_flower_idx'] = None
+                    # After picking, immediately check for more flowers before moving
+                    self.check_for_nearby_flowers(player)
+                    continue
+                else:
+                    # Still picking, don't move
+                    continue
+            
+            # Get current position to check for flowers
+            player_x, player_y = self.get_player_position(player)
+            
+            # Check for flowers to pick first (before moving)
+            if self.check_for_nearby_flowers(player):
+                continue  # Started picking, don't move
+            
+            # Calculate movement speed based on nearby flowers
+            movement_speed = self.calculate_movement_speed(player, player_x, player_y)
+            
+            # Move player
+            player['pos'] += movement_speed
+            if player['pos'] >= 1.0:
+                player['pos'] -= 1.0
     
-    def check_for_nearby_flowers(self):
+    def check_for_nearby_flowers(self, player):
         """Check for flowers within pickup distance and start picking if found"""
-        player_x, player_y = self.get_player_position()
+        player_x, player_y = self.get_player_position(player)
         current_time = time.time()
         
-        # Find closest flower within pickup distance
+        # Find closest flower within pickup distance that's not being picked by another player
         closest_flower = None
         closest_distance = float('inf')
         closest_idx = None
         
         for i, flower in enumerate(self.flowers):
-            if not flower['picked']:
+            if not flower['picked'] and not self.is_flower_being_picked(i):
                 dist = np.sqrt((player_x - flower['x'])**2 + (player_y - flower['y'])**2)
                 if dist <= self.flower_pickup_distance and dist < closest_distance:
                     closest_distance = dist
@@ -305,17 +344,24 @@ class PathCollectorSim:
                     closest_idx = i
         
         if closest_flower is not None:
-            # Start picking the closest flower
-            self.is_picking = True
-            self.picking_start_time = current_time
-            self.picking_flower_idx = closest_idx
+            # Start picking the closest available flower
+            player['is_picking'] = True
+            player['picking_start_time'] = current_time
+            player['picking_flower_idx'] = closest_idx
             return True
         
         return False
     
-    def calculate_movement_speed(self, player_x, player_y):
+    def is_flower_being_picked(self, flower_idx):
+        """Check if any player is currently picking this flower"""
+        for player in self.players:
+            if player['is_picking'] and player['picking_flower_idx'] == flower_idx:
+                return True
+        return False
+    
+    def calculate_movement_speed(self, player, player_x, player_y):
         """Calculate movement speed based on nearby flowers"""
-        base_speed = self.player_speed * self.speed_multiplier
+        base_speed = player['speed'] * self.speed_multiplier
         
         # Check if there are any flowers nearby that would slow us down
         min_distance = float('inf')
@@ -337,8 +383,26 @@ class PathCollectorSim:
         if self.paused:
             return
             
-        # Remove picked flowers
-        self.flowers = [f for f in self.flowers if not f['picked']]
+        # Mark flowers for removal but don't remove them yet to maintain indices
+        flowers_to_remove = []
+        for i, flower in enumerate(self.flowers):
+            if flower['picked']:
+                # Check if any player is still referencing this flower
+                still_referenced = any(
+                    player['is_picking'] and player['picking_flower_idx'] == i 
+                    for player in self.players
+                )
+                if not still_referenced:
+                    flowers_to_remove.append(i)
+        
+        # Remove flowers in reverse order to maintain indices
+        for i in reversed(flowers_to_remove):
+            del self.flowers[i]
+            # Update all player indices that are greater than the removed index
+            for player in self.players:
+                if (player['picking_flower_idx'] is not None and 
+                    player['picking_flower_idx'] > i):
+                    player['picking_flower_idx'] -= 1
         
         # Randomly spawn new flowers
         if random.random() < self.flower_respawn_rate and len(self.flowers) < self.max_flowers:
@@ -346,12 +410,13 @@ class PathCollectorSim:
     
     def animate(self, frame):
         """Animation function called by matplotlib"""
-        self.update_player()
+        self.update_players()
         self.update_flowers()
         
-        # Update player position
-        player_x, player_y = self.get_player_position()
-        self.player_dot.set_data([player_x], [player_y])
+        # Update all player positions
+        for i, player in enumerate(self.players):
+            player_x, player_y = self.get_player_position(player)
+            self.player_dots[i].set_data([player_x], [player_y])
         
         # Update flowers
         if self.flowers:
@@ -361,41 +426,60 @@ class PathCollectorSim:
         else:
             self.flower_dots.set_data([], [])
         
-        # Update picking circle
-        if self.is_picking:
+        # Update picking circles (show for any player currently picking)
+        picking_player = None
+        for player in self.players:
+            if player['is_picking']:
+                picking_player = player
+                break
+        
+        if picking_player:
+            player_x, player_y = self.get_player_position(picking_player)
             self.picking_circle.center = (player_x, player_y)
             self.picking_circle.set_alpha(0.5)
-            elapsed = time.time() - self.picking_start_time
+            elapsed = time.time() - picking_player['picking_start_time']
             progress = min(elapsed / self.picking_time, 1.0)
             self.picking_circle.set_linewidth(2 + 3 * progress)
         else:
             self.picking_circle.set_alpha(0)
         
-        # Update detection circle (show when slowing down for flowers)
-        min_flower_dist = float('inf')
-        for flower in self.flowers:
-            if not flower['picked']:
-                dist = np.sqrt((player_x - flower['x'])**2 + (player_y - flower['y'])**2)
-                min_flower_dist = min(min_flower_dist, dist)
+        # Update detection circle (show when any player is slowing down for flowers)
+        detection_player = None
+        min_overall_dist = float('inf')
         
-        if min_flower_dist < self.flower_detection_distance and not self.is_picking:
+        for player in self.players:
+            if not player['is_picking']:
+                player_x, player_y = self.get_player_position(player)
+                for flower in self.flowers:
+                    if not flower['picked']:
+                        dist = np.sqrt((player_x - flower['x'])**2 + (player_y - flower['y'])**2)
+                        if dist < min_overall_dist:
+                            min_overall_dist = dist
+                            detection_player = player
+        
+        if detection_player and min_overall_dist < self.flower_detection_distance:
+            player_x, player_y = self.get_player_position(detection_player)
             self.detection_circle.center = (player_x, player_y)
             self.detection_circle.set_alpha(0.2)
         else:
             self.detection_circle.set_alpha(0)
         
-        # Update status text
+        # Update status text with multi-player information
         active_flowers = len([f for f in self.flowers if not f['picked']])
-        status = f"Flowers: {active_flowers}\nSpeed: {self.speed_multiplier:.1f}x"
-        if self.is_picking:
-            elapsed = time.time() - self.picking_start_time
-            progress = min(elapsed / self.picking_time, 1.0) * 100
-            status += f"\nPicking: {progress:.0f}%"
+        status = f"Flowers: {active_flowers}\nSpeed: {self.speed_multiplier:.1f}x\n\nScores:"
+        
+        for player in self.players:
+            status += f"\nP{player['id']+1}: {player['flower_count']}"
+            if player['is_picking']:
+                elapsed = time.time() - player['picking_start_time']
+                progress = min(elapsed / self.picking_time, 1.0) * 100
+                status += f" (picking {progress:.0f}%)"
+        
         if self.paused:
-            status += "\nPAUSED"
+            status += "\n\nPAUSED"
         self.status_text.set_text(status)
         
-        return self.player_dot, self.flower_dots, self.picking_circle, self.detection_circle, self.status_text, self.controls_text
+        return (*self.player_dots, self.flower_dots, self.picking_circle, self.detection_circle, self.status_text, self.controls_text)
     
     def run(self):
         """Start the simulation"""
