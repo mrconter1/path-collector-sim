@@ -1,0 +1,314 @@
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.animation as animation
+from matplotlib.patches import Circle
+import random
+import time
+
+class PathCollectorSim:
+    def __init__(self):
+        # Path parameters
+        self.path_radius = 5.0
+        self.path_points = 200
+        self.deviation_strength = 0.8
+        
+        # Player parameters
+        self.player_pos = 0  # Position along path (0-1)
+        self.player_speed = 0.01  # Speed along path per frame
+        self.picking_time = 2.0  # Time to pick a flower (seconds)
+        self.is_picking = False
+        self.picking_start_time = 0
+        self.picking_flower_idx = None
+        
+        # Flower parameters
+        self.max_flowers = 15
+        self.flower_respawn_rate = 0.02  # Probability per frame
+        self.flower_pickup_distance = 0.5  # Increased pickup distance
+        self.flower_detection_distance = 0.8  # Larger detection radius for slowing down
+        
+        # Animation parameters
+        self.fps = 30
+        self.paused = False
+        self.speed_multiplier = 1.0
+        
+        # Initialize components
+        self.generate_path()
+        self.initialize_flowers()
+        self.setup_plot()
+        
+    def generate_path(self):
+        """Generate a roughly circular path with deviation"""
+        angles = np.linspace(0, 2*np.pi, self.path_points, endpoint=False)
+        
+        # Base circular path
+        base_x = self.path_radius * np.cos(angles)
+        base_y = self.path_radius * np.sin(angles)
+        
+        # Add deviation using multiple sine waves for organic look
+        deviation_x = self.deviation_strength * (
+            0.5 * np.sin(3 * angles + 0.5) + 
+            0.3 * np.sin(7 * angles + 1.2) +
+            0.2 * np.sin(11 * angles + 2.1)
+        )
+        deviation_y = self.deviation_strength * (
+            0.5 * np.cos(5 * angles + 1.0) + 
+            0.3 * np.cos(9 * angles + 0.3) +
+            0.2 * np.cos(13 * angles + 1.8)
+        )
+        
+        self.path_x = base_x + deviation_x
+        self.path_y = base_y + deviation_y
+        
+    def initialize_flowers(self):
+        """Initialize flowers along the path"""
+        self.flowers = []
+        for _ in range(random.randint(5, self.max_flowers)):
+            self.spawn_flower()
+            
+    def spawn_flower(self):
+        """Spawn a new flower at a random position along the path"""
+        if len(self.flowers) < self.max_flowers:
+            path_pos = random.random()
+            idx = int(path_pos * len(self.path_x))
+            
+            # Add small random offset from path
+            offset_dist = random.uniform(0.1, 0.4)
+            offset_angle = random.uniform(0, 2*np.pi)
+            
+            flower_x = self.path_x[idx] + offset_dist * np.cos(offset_angle)
+            flower_y = self.path_y[idx] + offset_dist * np.sin(offset_angle)
+            
+            self.flowers.append({
+                'x': flower_x,
+                'y': flower_y,
+                'path_pos': path_pos,
+                'picked': False
+            })
+    
+    def setup_plot(self):
+        """Setup the matplotlib figure and axes"""
+        self.fig, self.ax = plt.subplots(figsize=(10, 10))
+        self.ax.set_xlim(-8, 8)
+        self.ax.set_ylim(-8, 8)
+        self.ax.set_aspect('equal')
+        self.ax.set_title('Path Collector Simulation\nPress SPACE to pause, UP/DOWN arrows to change speed')
+        self.ax.grid(True, alpha=0.3)
+        
+        # Plot path
+        self.ax.plot(self.path_x, self.path_y, 'k-', linewidth=2, alpha=0.7, label='Path')
+        
+        # Initialize plot elements
+        self.player_dot, = self.ax.plot([], [], 'bo', markersize=12, label='Player')
+        self.flower_dots, = self.ax.plot([], [], 'r*', markersize=15, label='Flowers')
+        self.picking_circle = Circle((0, 0), self.flower_pickup_distance, 
+                                   fill=False, color='green', linewidth=2, alpha=0)
+        self.detection_circle = Circle((0, 0), self.flower_detection_distance,
+                                     fill=False, color='orange', linewidth=1, alpha=0)
+        self.ax.add_patch(self.picking_circle)
+        self.ax.add_patch(self.detection_circle)
+        
+        # Status text
+        self.status_text = self.ax.text(-7.5, 7, '', fontsize=12, 
+                                       bbox=dict(boxstyle="round,pad=0.3", facecolor="lightblue"))
+        
+        self.ax.legend(loc='upper right')
+        
+        # Connect keyboard events
+        self.fig.canvas.mpl_connect('key_press_event', self.on_key_press)
+        
+    def on_key_press(self, event):
+        """Handle keyboard input"""
+        if event.key == ' ':  # Space to pause/unpause
+            self.paused = not self.paused
+        elif event.key == 'up':  # Speed up
+            self.speed_multiplier = min(self.speed_multiplier * 1.5, 5.0)
+        elif event.key == 'down':  # Slow down
+            self.speed_multiplier = max(self.speed_multiplier / 1.5, 0.2)
+        elif event.key == 'r':  # Reset
+            self.reset_simulation()
+            
+    def reset_simulation(self):
+        """Reset the simulation"""
+        self.player_pos = 0
+        self.is_picking = False
+        self.picking_flower_idx = None
+        self.flowers.clear()
+        self.initialize_flowers()
+        
+    def get_player_position(self):
+        """Get current player x,y coordinates"""
+        idx = int(self.player_pos * len(self.path_x)) % len(self.path_x)
+        return self.path_x[idx], self.path_y[idx]
+        
+    def update_player(self):
+        """Update player position and flower picking"""
+        if self.paused:
+            return
+            
+        current_time = time.time()
+        
+        # Handle flower picking
+        if self.is_picking:
+            elapsed = current_time - self.picking_start_time
+            if elapsed >= self.picking_time:
+                # Finish picking
+                if self.picking_flower_idx is not None:
+                    self.flowers[self.picking_flower_idx]['picked'] = True
+                self.is_picking = False
+                self.picking_flower_idx = None
+                # After picking, immediately check for more flowers before moving
+                self.check_for_nearby_flowers()
+                return
+            else:
+                # Still picking, don't move
+                return
+        
+        # Get current position to check for flowers
+        player_x, player_y = self.get_player_position()
+        
+        # Check for flowers to pick first (before moving)
+        if self.check_for_nearby_flowers():
+            return  # Started picking, don't move
+        
+        # Calculate movement speed based on nearby flowers
+        movement_speed = self.calculate_movement_speed(player_x, player_y)
+        
+        # Move player
+        self.player_pos += movement_speed
+        if self.player_pos >= 1.0:
+            self.player_pos -= 1.0
+    
+    def check_for_nearby_flowers(self):
+        """Check for flowers within pickup distance and start picking if found"""
+        player_x, player_y = self.get_player_position()
+        current_time = time.time()
+        
+        # Find closest flower within pickup distance
+        closest_flower = None
+        closest_distance = float('inf')
+        closest_idx = None
+        
+        for i, flower in enumerate(self.flowers):
+            if not flower['picked']:
+                dist = np.sqrt((player_x - flower['x'])**2 + (player_y - flower['y'])**2)
+                if dist <= self.flower_pickup_distance and dist < closest_distance:
+                    closest_distance = dist
+                    closest_flower = flower
+                    closest_idx = i
+        
+        if closest_flower is not None:
+            # Start picking the closest flower
+            self.is_picking = True
+            self.picking_start_time = current_time
+            self.picking_flower_idx = closest_idx
+            return True
+        
+        return False
+    
+    def calculate_movement_speed(self, player_x, player_y):
+        """Calculate movement speed based on nearby flowers"""
+        base_speed = self.player_speed * self.speed_multiplier
+        
+        # Check if there are any flowers nearby that would slow us down
+        min_distance = float('inf')
+        for flower in self.flowers:
+            if not flower['picked']:
+                dist = np.sqrt((player_x - flower['x'])**2 + (player_y - flower['y'])**2)
+                min_distance = min(min_distance, dist)
+        
+        # Slow down when approaching flowers
+        if min_distance < self.flower_detection_distance:
+            # Slow down more as we get closer to flowers
+            slowdown_factor = max(0.2, min_distance / self.flower_detection_distance)
+            return base_speed * slowdown_factor
+        
+        return base_speed
+    
+    def update_flowers(self):
+        """Update flower state and respawn new ones"""
+        if self.paused:
+            return
+            
+        # Remove picked flowers
+        self.flowers = [f for f in self.flowers if not f['picked']]
+        
+        # Randomly spawn new flowers
+        if random.random() < self.flower_respawn_rate and len(self.flowers) < self.max_flowers:
+            self.spawn_flower()
+    
+    def animate(self, frame):
+        """Animation function called by matplotlib"""
+        self.update_player()
+        self.update_flowers()
+        
+        # Update player position
+        player_x, player_y = self.get_player_position()
+        self.player_dot.set_data([player_x], [player_y])
+        
+        # Update flowers
+        if self.flowers:
+            flower_x = [f['x'] for f in self.flowers if not f['picked']]
+            flower_y = [f['y'] for f in self.flowers if not f['picked']]
+            self.flower_dots.set_data(flower_x, flower_y)
+        else:
+            self.flower_dots.set_data([], [])
+        
+        # Update picking circle
+        if self.is_picking:
+            self.picking_circle.center = (player_x, player_y)
+            self.picking_circle.set_alpha(0.5)
+            elapsed = time.time() - self.picking_start_time
+            progress = min(elapsed / self.picking_time, 1.0)
+            self.picking_circle.set_linewidth(2 + 3 * progress)
+        else:
+            self.picking_circle.set_alpha(0)
+        
+        # Update detection circle (show when slowing down for flowers)
+        min_flower_dist = float('inf')
+        for flower in self.flowers:
+            if not flower['picked']:
+                dist = np.sqrt((player_x - flower['x'])**2 + (player_y - flower['y'])**2)
+                min_flower_dist = min(min_flower_dist, dist)
+        
+        if min_flower_dist < self.flower_detection_distance and not self.is_picking:
+            self.detection_circle.center = (player_x, player_y)
+            self.detection_circle.set_alpha(0.2)
+        else:
+            self.detection_circle.set_alpha(0)
+        
+        # Update status text
+        active_flowers = len([f for f in self.flowers if not f['picked']])
+        status = f"Flowers: {active_flowers}\nSpeed: {self.speed_multiplier:.1f}x"
+        if self.is_picking:
+            elapsed = time.time() - self.picking_start_time
+            progress = min(elapsed / self.picking_time, 1.0) * 100
+            status += f"\nPicking: {progress:.0f}%"
+        if self.paused:
+            status += "\nPAUSED"
+        self.status_text.set_text(status)
+        
+        return self.player_dot, self.flower_dots, self.picking_circle, self.detection_circle, self.status_text
+    
+    def run(self):
+        """Start the simulation"""
+        print("Starting Path Collector Simulation...")
+        print("Controls:")
+        print("  SPACE - Pause/Unpause")
+        print("  UP Arrow - Speed up")
+        print("  DOWN Arrow - Slow down") 
+        print("  R - Reset simulation")
+        print("  Close window to exit")
+        
+        # Create animation
+        ani = animation.FuncAnimation(
+            self.fig, self.animate, interval=1000//self.fps, blit=True
+        )
+        
+        plt.tight_layout()
+        plt.show()
+        
+        return ani
+
+if __name__ == "__main__":
+    sim = PathCollectorSim()
+    ani = sim.run() 
