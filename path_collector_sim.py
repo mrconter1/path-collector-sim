@@ -10,7 +10,7 @@ class PathCollectorSim:
         # Path parameters
         self.path_radius = 5.0
         self.path_points = 200
-        self.deviation_strength = 0.8
+        self.deviation_strength = 1.4  # More variation
         
         # Player parameters
         self.player_pos = 0  # Position along path (0-1)
@@ -44,16 +44,32 @@ class PathCollectorSim:
         base_x = self.path_radius * np.cos(angles)
         base_y = self.path_radius * np.sin(angles)
         
-        # Add deviation using multiple sine waves for organic look
+        # Generate random phase shifts for unique paths each time
+        phase_x1 = random.uniform(0, 2*np.pi)
+        phase_x2 = random.uniform(0, 2*np.pi)
+        phase_x3 = random.uniform(0, 2*np.pi)
+        phase_y1 = random.uniform(0, 2*np.pi)
+        phase_y2 = random.uniform(0, 2*np.pi)
+        phase_y3 = random.uniform(0, 2*np.pi)
+        
+        # Generate random amplitude coefficients (more variation, still no loops)
+        amp_x1 = random.uniform(0.5, 0.8)  # Primary deviation - more pronounced
+        amp_x2 = random.uniform(0.2, 0.4)  # Secondary - increased
+        amp_x3 = random.uniform(0.1, 0.2)  # Tertiary - more noticeable detail
+        amp_y1 = random.uniform(0.5, 0.8)  # Primary deviation - more pronounced
+        amp_y2 = random.uniform(0.2, 0.4)  # Secondary - increased  
+        amp_y3 = random.uniform(0.1, 0.2)  # Tertiary - more noticeable detail
+        
+        # Add deviation using lower frequency waves for smooth, large-scale curves
         deviation_x = self.deviation_strength * (
-            0.5 * np.sin(3 * angles + 0.5) + 
-            0.3 * np.sin(7 * angles + 1.2) +
-            0.2 * np.sin(11 * angles + 2.1)
+            amp_x1 * np.sin(2 * angles + phase_x1) +   # Reduced frequency: 3->2
+            amp_x2 * np.sin(4 * angles + phase_x2) +   # Reduced frequency: 7->4
+            amp_x3 * np.sin(6 * angles + phase_x3)     # Reduced frequency: 11->6
         )
         deviation_y = self.deviation_strength * (
-            0.5 * np.cos(5 * angles + 1.0) + 
-            0.3 * np.cos(9 * angles + 0.3) +
-            0.2 * np.cos(13 * angles + 1.8)
+            amp_y1 * np.cos(2 * angles + phase_y1) +   # Reduced frequency: 5->2
+            amp_y2 * np.cos(3 * angles + phase_y2) +   # Reduced frequency: 9->3
+            amp_y3 * np.cos(5 * angles + phase_y3)     # Reduced frequency: 13->5
         )
         
         self.path_x = base_x + deviation_x
