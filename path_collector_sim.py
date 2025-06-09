@@ -47,9 +47,9 @@ class PathCollectorSim:
         self.speed_multiplier = 1.0
         
         # Graph tracking parameters
-        self.time_data = []
         self.start_time = None
-        self.player_cumulative_data = [[] for _ in range(self.num_players)]
+        self.player_data_points = [[] for _ in range(self.num_players)]  # Each contains (time, count) tuples
+        self.last_flower_counts = [0 for _ in range(self.num_players)]  # Track last count to detect changes
         
         # Initialize components
         self.generate_path()
@@ -385,9 +385,9 @@ class PathCollectorSim:
             player['speed'] = self.base_player_speed * speed_multiplier
         
         # Reset tracking data
-        self.time_data = []
         self.start_time = None
-        self.player_cumulative_data = [[] for _ in range(self.num_players)]
+        self.player_data_points = [[] for _ in range(self.num_players)]
+        self.last_flower_counts = [0 for _ in range(self.num_players)]
         
         # Clear and regenerate track
         self.flowers.clear()
@@ -627,34 +627,40 @@ class PathCollectorSim:
         """Update the data for the cumulative graph"""
         if self.start_time is None:
             self.start_time = time.time()
+            # Record starting point (0,0) for all players
+            for i in range(self.num_players):
+                self.player_data_points[i].append((0, 0))
         
         current_time = time.time() - self.start_time
-        self.time_data.append(current_time)
         
-        # Record current cumulative count for each player
+        # Only record new points when flower count changes
         for i, player in enumerate(self.players):
-            self.player_cumulative_data[i].append(player['flower_count'])
-        
-        # Keep only last 200 data points to avoid memory issues
-        if len(self.time_data) > 200:
-            self.time_data = self.time_data[-200:]
-            for i in range(self.num_players):
-                self.player_cumulative_data[i] = self.player_cumulative_data[i][-200:]
+            current_count = player['flower_count']
+            if current_count != self.last_flower_counts[i]:
+                # Flower count changed, record new point
+                self.player_data_points[i].append((current_time, current_count))
+                self.last_flower_counts[i] = current_count
     
     def update_graph_display(self):
         """Update the graph display with current data"""
-        if not self.time_data:
+        if not any(self.player_data_points):
             return
             
         # Update each player's line
         for i, line in enumerate(self.graph_lines):
-            if self.player_cumulative_data[i]:
-                line.set_data(self.time_data, self.player_cumulative_data[i])
+            if self.player_data_points[i]:
+                # Extract times and counts from data points
+                times = [point[0] for point in self.player_data_points[i]]
+                counts = [point[1] for point in self.player_data_points[i]]
+                line.set_data(times, counts)
         
         # Auto-scale the graph as needed
-        if self.time_data:
-            max_time = max(self.time_data)
-            max_flowers = max(max(data) if data else 0 for data in self.player_cumulative_data)
+        all_times = [point[0] for data in self.player_data_points for point in data]
+        all_counts = [point[1] for data in self.player_data_points for point in data]
+        
+        if all_times and all_counts:
+            max_time = max(all_times)
+            max_flowers = max(all_counts)
             
             # Expand time axis if needed
             if max_time > self.ax_graph.get_xlim()[1] * 0.8:
@@ -663,6 +669,20 @@ class PathCollectorSim:
             # Expand flower axis if needed  
             if max_flowers > self.ax_graph.get_ylim()[1] * 0.8:
                 self.ax_graph.set_ylim(0, max_flowers * 1.2)
+        
+        # Update legend with speed information
+        self.update_legend_with_speeds()
+    
+    def update_legend_with_speeds(self):
+        """Update the graph legend to include player speeds"""
+        # Create new legend labels with speed information
+        legend_labels = []
+        for i, player in enumerate(self.players):
+            speed_percent = int((player['speed'] / self.base_player_speed) * 100)
+            legend_labels.append(f'Player {i+1} ({speed_percent}%)')
+        
+        # Update the legend
+        legend = self.ax_graph.legend(self.graph_lines, legend_labels, loc='upper left', fontsize=10, framealpha=0.9)
     
     def run(self):
         """Start the simulation"""
