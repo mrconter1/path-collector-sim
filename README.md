@@ -10,7 +10,7 @@ This simulation was built to test whether contrarian movement strategies actuall
 
 ## How It Works
 
-[sim_screenshot]
+<img width="948" alt="image" src="https://github.com/user-attachments/assets/63e98ed2-b8d8-4447-b66d-e6d4c66fdf6b" />
 
 The simulation features:
 
