@@ -46,6 +46,11 @@ class PathCollectorSim:
         self.paused = False
         self.speed_multiplier = 1.0
         
+        # Graph tracking parameters
+        self.time_data = []
+        self.start_time = None
+        self.player_cumulative_data = [[] for _ in range(self.num_players)]
+        
         # Initialize components
         self.generate_path()
         self.initialize_flowers()
@@ -143,26 +148,36 @@ class PathCollectorSim:
         
         self.fig = plt.figure(figsize=(fig_width, fig_height))
         
-        # Make fullscreen and remove all margins
-        self.ax = self.fig.add_subplot(111)
-        self.fig.subplots_adjust(left=0.01, right=0.99, top=0.95, bottom=0.05)
+        # Create side-by-side subplots
+        self.ax_track = self.fig.add_subplot(121)  # Left side - track
+        self.ax_graph = self.fig.add_subplot(122)  # Right side - graph
+        self.fig.subplots_adjust(left=0.02, right=0.98, top=0.93, bottom=0.07, wspace=0.15)
         
-        # Calculate dynamic plot limits based on aspect ratio
-        aspect_ratio = fig_width / fig_height
-        if aspect_ratio > 1:  # Wider screen
-            self.plot_limit = 8 * aspect_ratio * 0.6  # Scale based on width
+        # Calculate dynamic plot limits based on aspect ratio (for track subplot)
+        track_aspect_ratio = (fig_width / 2) / fig_height  # Half width for track
+        if track_aspect_ratio > 1:  # Wider screen
+            self.plot_limit = 8 * track_aspect_ratio * 0.8  # Scale based on width
         else:  # Taller screen
-            self.plot_limit = 8 / aspect_ratio * 0.6  # Scale based on height
+            self.plot_limit = 8 / track_aspect_ratio * 0.8  # Scale based on height
             
-        # Set up the main plot area with dynamic limits
-        self.ax.set_xlim(-self.plot_limit, self.plot_limit)
-        self.ax.set_ylim(-self.plot_limit, self.plot_limit)
-        self.ax.set_aspect('equal')
-        self.ax.grid(True, alpha=0.2)
+        # Set up the track plot area with dynamic limits
+        self.ax_track.set_xlim(-self.plot_limit, self.plot_limit)
+        self.ax_track.set_ylim(-self.plot_limit, self.plot_limit)
+        self.ax_track.set_aspect('equal')
+        self.ax_track.grid(True, alpha=0.2)
+        self.ax_track.set_title('Path Collector Track', fontsize=16, fontweight='bold')
         
         # Remove axis ticks for cleaner look
-        self.ax.set_xticks([])
-        self.ax.set_yticks([])
+        self.ax_track.set_xticks([])
+        self.ax_track.set_yticks([])
+        
+        # Set up the graph plot area
+        self.ax_graph.set_xlim(0, 60)  # Start with 60 seconds
+        self.ax_graph.set_ylim(0, 20)  # Start with up to 20 flowers
+        self.ax_graph.grid(True, alpha=0.3)
+        self.ax_graph.set_xlabel('Time (seconds)', fontsize=12)
+        self.ax_graph.set_ylabel('Cumulative Flowers Collected', fontsize=12)
+        self.ax_graph.set_title('Collection Progress Over Time', fontsize=16, fontweight='bold')
         
         # Calculate dynamic sizing based on plot area
         line_width = max(2, int(self.plot_limit * 0.3))
@@ -174,69 +189,151 @@ class PathCollectorSim:
         status_size = max(10, int(self.plot_limit * 1.2))
         control_size = max(8, int(self.plot_limit * 0.8))
         
-        # Plot path
-        self.ax.plot(self.path_x, self.path_y, 'k-', linewidth=line_width, alpha=0.8, label='Path')
+        # Plot path on track subplot
+        self.ax_track.plot(self.path_x, self.path_y, 'k-', linewidth=line_width, alpha=0.8, label='Path')
         
-        # Initialize plot elements for multiple players
+        # Initialize plot elements for multiple players on track
         self.player_dots = []
         self.player_labels = []
         for i, player in enumerate(self.players):
-            dot, = self.ax.plot([], [], 'o', color=player['color'], markersize=player_size, 
-                              label=f'Player {i+1}', zorder=5)
+            dot, = self.ax_track.plot([], [], 'o', color=player['color'], markersize=player_size, 
+                                    label=f'Player {i+1}', zorder=5)
             self.player_dots.append(dot)
             
             # Add text label for each player showing their score
-            label = self.ax.text(0, 0, f'P{i+1}: 0', fontsize=status_size-2, fontweight='bold',
-                               color=player['color'], ha='center', va='center', zorder=6,
-                               bbox=dict(boxstyle="round,pad=0.2", facecolor="white", alpha=0.8))
+            label = self.ax_track.text(0, 0, f'P{i+1}: 0', fontsize=status_size-2, fontweight='bold',
+                                     color=player['color'], ha='center', va='center', zorder=6,
+                                     bbox=dict(boxstyle="round,pad=0.2", facecolor="white", alpha=0.8))
             self.player_labels.append(label)
-        self.flower_dots, = self.ax.plot([], [], 'r*', markersize=flower_size, label='Flowers', zorder=4)
+            
+        self.flower_dots, = self.ax_track.plot([], [], 'r*', markersize=flower_size, label='Flowers', zorder=4)
         self.picking_circle = Circle((0, 0), self.flower_pickup_distance, 
                                    fill=False, color='green', linewidth=line_width, alpha=0, zorder=3)
         self.detection_circle = Circle((0, 0), self.flower_detection_distance,
                                      fill=False, color='orange', linewidth=max(1, line_width-1), alpha=0, zorder=2)
-        self.ax.add_patch(self.picking_circle)
-        self.ax.add_patch(self.detection_circle)
+        self.ax_track.add_patch(self.picking_circle)
+        self.ax_track.add_patch(self.detection_circle)
+        
+        # Initialize graph lines for each player
+        self.graph_lines = []
+        for i, player in enumerate(self.players):
+            line, = self.ax_graph.plot([], [], color=player['color'], linewidth=3, 
+                                     linestyle='-', alpha=0.8, label=f'Player {i+1}')
+            self.graph_lines.append(line)
         
         # Create title at the top of the figure
-        self.fig.suptitle('Path Collector Simulation', fontsize=title_size, fontweight='bold', y=0.97)
+        self.fig.suptitle('Path Collector Simulation - Multi-Player Racing', fontsize=title_size, fontweight='bold', y=0.97)
         
-        # Position status text in top-left corner with dynamic positioning
+        # Position status text in top-left corner of track with dynamic positioning
         status_x = -self.plot_limit * 0.9
         status_y = self.plot_limit * 0.85
-        self.status_text = self.ax.text(status_x, status_y, '', fontsize=status_size, fontweight='bold',
-                                       bbox=dict(boxstyle="round,pad=0.5", facecolor="lightblue", alpha=0.9),
-                                       verticalalignment='top', zorder=10)
+        self.status_text = self.ax_track.text(status_x, status_y, '', fontsize=status_size, fontweight='bold',
+                                            bbox=dict(boxstyle="round,pad=0.5", facecolor="lightblue", alpha=0.9),
+                                            verticalalignment='top', zorder=10)
         
-        # Position controls text in top-right corner with dynamic positioning
+        # Position controls text in top-right corner of track with dynamic positioning
         controls_text = ("Controls:\nSPACE - Pause/Unpause\nUP/DOWN - Speed\nR - Reset")
         control_x = self.plot_limit * 0.9
         control_y = self.plot_limit * 0.85
-        self.controls_text = self.ax.text(control_x, control_y, controls_text, fontsize=control_size,
-                                         bbox=dict(boxstyle="round,pad=0.4", facecolor="lightyellow", alpha=0.9),
-                                         verticalalignment='top', horizontalalignment='right', zorder=10)
+        self.controls_text = self.ax_track.text(control_x, control_y, controls_text, fontsize=control_size,
+                                               bbox=dict(boxstyle="round,pad=0.4", facecolor="lightyellow", alpha=0.9),
+                                               verticalalignment='top', horizontalalignment='right', zorder=10)
         
-        # Custom legend in bottom-right corner with dynamic sizing
+        # Add legends to both subplots
         legend_marker_size = max(6, int(self.plot_limit * 0.8))
-        legend_elements = [
+        
+        # Track legend
+        track_legend_elements = [
             plt.Line2D([0], [0], color='black', linewidth=line_width, label='Path'),
             plt.Line2D([0], [0], marker='*', color='red', markersize=legend_marker_size+2, linestyle='None', label='Flowers'),
             plt.Line2D([0], [0], color='green', linewidth=line_width, label='Picking Range'),
             plt.Line2D([0], [0], color='orange', linewidth=max(1, line_width-1), label='Detection Range')
         ]
-        # Add player legend entries
-        for player in self.players:
-            legend_elements.append(
-                plt.Line2D([0], [0], marker='o', color=player['color'], markersize=legend_marker_size, 
-                          linestyle='None', label=f'Player {player["id"]+1}')
-            )
-        
         legend_size = max(8, int(self.plot_limit * 0.7))
-        self.ax.legend(handles=legend_elements, loc='lower right', fontsize=legend_size, 
-                      bbox_to_anchor=(0.98, 0.02), framealpha=0.9)
+        self.ax_track.legend(handles=track_legend_elements, loc='lower right', fontsize=legend_size, 
+                           bbox_to_anchor=(0.98, 0.02), framealpha=0.9)
+        
+        # Graph legend
+        self.ax_graph.legend(loc='upper left', fontsize=10, framealpha=0.9)
         
         # Connect keyboard events
         self.fig.canvas.mpl_connect('key_press_event', self.on_key_press)
+        
+    def setup_track_plot(self):
+        """Setup the track subplot elements"""
+        # Calculate dynamic sizing
+        line_width = max(2, int(self.plot_limit * 0.3))
+        player_size = max(10, int(self.plot_limit * 1.2))
+        flower_size = max(12, int(self.plot_limit * 1.5))
+        status_size = max(10, int(self.plot_limit * 1.2))
+        control_size = max(8, int(self.plot_limit * 0.8))
+        
+        # Set up the track plot area
+        self.ax_track.set_xlim(-self.plot_limit, self.plot_limit)
+        self.ax_track.set_ylim(-self.plot_limit, self.plot_limit)
+        self.ax_track.set_aspect('equal')
+        self.ax_track.grid(True, alpha=0.2)
+        self.ax_track.set_title('Path Collector Track', fontsize=16, fontweight='bold')
+        self.ax_track.set_xticks([])
+        self.ax_track.set_yticks([])
+        
+        # Plot path
+        self.ax_track.plot(self.path_x, self.path_y, 'k-', linewidth=line_width, alpha=0.8, label='Path')
+        
+        # Reinitialize plot elements
+        self.player_dots = []
+        self.player_labels = []
+        for i, player in enumerate(self.players):
+            dot, = self.ax_track.plot([], [], 'o', color=player['color'], markersize=player_size, 
+                                    label=f'Player {i+1}', zorder=5)
+            self.player_dots.append(dot)
+            
+            label = self.ax_track.text(0, 0, f'P{i+1}: 0', fontsize=status_size-2, fontweight='bold',
+                                     color=player['color'], ha='center', va='center', zorder=6,
+                                     bbox=dict(boxstyle="round,pad=0.2", facecolor="white", alpha=0.8))
+            self.player_labels.append(label)
+            
+        self.flower_dots, = self.ax_track.plot([], [], 'r*', markersize=flower_size, label='Flowers', zorder=4)
+        
+        # Add circles
+        self.picking_circle = Circle((0, 0), self.flower_pickup_distance, 
+                                   fill=False, color='green', linewidth=line_width, alpha=0, zorder=3)
+        self.detection_circle = Circle((0, 0), self.flower_detection_distance,
+                                     fill=False, color='orange', linewidth=max(1, line_width-1), alpha=0, zorder=2)
+        self.ax_track.add_patch(self.picking_circle)
+        self.ax_track.add_patch(self.detection_circle)
+        
+        # Add text elements
+        status_x = -self.plot_limit * 0.9
+        status_y = self.plot_limit * 0.85
+        self.status_text = self.ax_track.text(status_x, status_y, '', fontsize=status_size, fontweight='bold',
+                                            bbox=dict(boxstyle="round,pad=0.5", facecolor="lightblue", alpha=0.9),
+                                            verticalalignment='top', zorder=10)
+        
+        controls_text = ("Controls:\nSPACE - Pause/Unpause\nUP/DOWN - Speed\nR - Reset")
+        control_x = self.plot_limit * 0.9
+        control_y = self.plot_limit * 0.85
+        self.controls_text = self.ax_track.text(control_x, control_y, controls_text, fontsize=control_size,
+                                               bbox=dict(boxstyle="round,pad=0.4", facecolor="lightyellow", alpha=0.9),
+                                               verticalalignment='top', horizontalalignment='right', zorder=10)
+    
+    def setup_graph_plot(self):
+        """Setup the graph subplot elements"""
+        self.ax_graph.set_xlim(0, 60)
+        self.ax_graph.set_ylim(0, 20)
+        self.ax_graph.grid(True, alpha=0.3)
+        self.ax_graph.set_xlabel('Time (seconds)', fontsize=12)
+        self.ax_graph.set_ylabel('Cumulative Flowers Collected', fontsize=12)
+        self.ax_graph.set_title('Collection Progress Over Time', fontsize=16, fontweight='bold')
+        
+        # Reinitialize graph lines
+        self.graph_lines = []
+        for i, player in enumerate(self.players):
+            line, = self.ax_graph.plot([], [], color=player['color'], linewidth=3, 
+                                     linestyle='-', alpha=0.8, label=f'Player {i+1}')
+            self.graph_lines.append(line)
+        
+        self.ax_graph.legend(loc='upper left', fontsize=10, framealpha=0.9)
         
     def maximize_window(self):
         """Maximize the matplotlib window using multiple methods"""
@@ -287,9 +384,23 @@ class PathCollectorSim:
             speed_multiplier = random.uniform(0.85, 1.15)
             player['speed'] = self.base_player_speed * speed_multiplier
         
+        # Reset tracking data
+        self.time_data = []
+        self.start_time = None
+        self.player_cumulative_data = [[] for _ in range(self.num_players)]
+        
+        # Clear and regenerate track
         self.flowers.clear()
         self.generate_path()  # Generate new random path
         self.initialize_flowers()
+        
+        # Update track plot with new path
+        self.ax_track.clear()
+        self.setup_track_plot()
+        
+        # Clear graph
+        self.ax_graph.clear()
+        self.setup_graph_plot()
         
     def get_player_position(self, player):
         """Get current player x,y coordinates"""
@@ -422,10 +533,12 @@ class PathCollectorSim:
     
     def animate(self, frame):
         """Animation function called by matplotlib"""
-        self.update_players()
-        self.update_flowers()
+        if not self.paused:
+            self.update_players()
+            self.update_flowers()
+            self.update_graph_data()
         
-        # Update all player positions and labels
+        # Update all player positions and labels on track
         for i, player in enumerate(self.players):
             player_x, player_y = self.get_player_position(player)
             self.player_dots[i].set_data([player_x], [player_y])
@@ -435,12 +548,13 @@ class PathCollectorSim:
             label_offset = self.plot_limit * 0.08
             self.player_labels[i].set_position((player_x + label_offset, player_y + label_offset))
             
-            # Update label text with current score
-            label_text = f'P{i+1}: {player["flower_count"]}'
+            # Update label text with current score and speed
+            speed_percent = int((player['speed'] / self.base_player_speed) * 100)
+            label_text = f'P{i+1}: {player["flower_count"]}\nSpeed: {speed_percent}%'
             if player['is_picking']:
                 elapsed = time.time() - player['picking_start_time']
                 progress = min(elapsed / self.picking_time, 1.0) * 100
-                label_text += f'\n({progress:.0f}%)'
+                label_text += f'\nPicking: {progress:.0f}%'
             self.player_labels[i].set_text(label_text)
         
         # Update flowers
@@ -489,7 +603,7 @@ class PathCollectorSim:
         else:
             self.detection_circle.set_alpha(0)
         
-        # Update status text with general information (individual scores shown on track)
+        # Update status text
         active_flowers = len([f for f in self.flowers if not f['picked']])
         total_collected = sum(player['flower_count'] for player in self.players)
         
@@ -504,7 +618,51 @@ class PathCollectorSim:
             status += "\n\nPAUSED"
         self.status_text.set_text(status)
         
-        return (*self.player_dots, *self.player_labels, self.flower_dots, self.picking_circle, self.detection_circle, self.status_text, self.controls_text)
+        # Update graph lines
+        self.update_graph_display()
+        
+        return (*self.player_dots, *self.player_labels, self.flower_dots, self.picking_circle, self.detection_circle, self.status_text, self.controls_text, *self.graph_lines)
+    
+    def update_graph_data(self):
+        """Update the data for the cumulative graph"""
+        if self.start_time is None:
+            self.start_time = time.time()
+        
+        current_time = time.time() - self.start_time
+        self.time_data.append(current_time)
+        
+        # Record current cumulative count for each player
+        for i, player in enumerate(self.players):
+            self.player_cumulative_data[i].append(player['flower_count'])
+        
+        # Keep only last 200 data points to avoid memory issues
+        if len(self.time_data) > 200:
+            self.time_data = self.time_data[-200:]
+            for i in range(self.num_players):
+                self.player_cumulative_data[i] = self.player_cumulative_data[i][-200:]
+    
+    def update_graph_display(self):
+        """Update the graph display with current data"""
+        if not self.time_data:
+            return
+            
+        # Update each player's line
+        for i, line in enumerate(self.graph_lines):
+            if self.player_cumulative_data[i]:
+                line.set_data(self.time_data, self.player_cumulative_data[i])
+        
+        # Auto-scale the graph as needed
+        if self.time_data:
+            max_time = max(self.time_data)
+            max_flowers = max(max(data) if data else 0 for data in self.player_cumulative_data)
+            
+            # Expand time axis if needed
+            if max_time > self.ax_graph.get_xlim()[1] * 0.8:
+                self.ax_graph.set_xlim(0, max_time * 1.2)
+            
+            # Expand flower axis if needed  
+            if max_flowers > self.ax_graph.get_ylim()[1] * 0.8:
+                self.ax_graph.set_ylim(0, max_flowers * 1.2)
     
     def run(self):
         """Start the simulation"""
