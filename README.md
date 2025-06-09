@@ -12,8 +12,6 @@ This simulation was built to test whether contrarian movement strategies actuall
 
 <img width="948" alt="image" src="https://github.com/user-attachments/assets/63e98ed2-b8d8-4447-b66d-e6d4c66fdf6b" />
 
-The simulation features:
-
 ### Multi-Player Environment
 The simulation features 6 players total with 5 moving clockwise and 1 moving counter-clockwise (reverse). Each player has randomized speeds between 85-115% for realistic dynamics, operating on a randomly generated circular-ish path with organic variations each run.
 
