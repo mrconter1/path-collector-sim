@@ -21,6 +21,15 @@ Collection mechanics mirror herb gathering with ~2 seconds required to pick each
 ### Real-Time Visualization
 The interface provides a live track view showing player positions, scores, and collection status alongside a cumulative collection graph displaying performance trends over time. Each player shows direction (→/←) and speed percentage with interactive controls for pause, speed adjustment, and reset functionality.
 
+## Run it
+
+```bash
+pip install -r requirements.txt
+python path_collector_sim.py
+```
+
+A Matplotlib window opens with the live simulation.
+
 ## Conclusions
 
 The simulation reveals several key insights about resource collection strategies:
